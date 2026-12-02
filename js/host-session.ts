@@ -19,6 +19,7 @@ import {
 	type RoomUpdate,
 	type Winner,
 } from './game.ts';
+import { createHostLatency, type ClientLatency } from './host-latency.ts';
 import { generateRoomCode } from './room-code.ts';
 import { describePeerError, isSignalingError, peerOptions } from './signaling.ts';
 
@@ -37,6 +38,7 @@ export type HostView = Readonly<{
 type HostOptions = {
 	Peer: typeof Peer;
 	onView: (view: HostView) => void;
+	onLatency: (clients: readonly ClientLatency[]) => void;
 	localPlayer?: PublicPlayer & { receive: (message: HostMessage) => void };
 };
 
@@ -51,7 +53,7 @@ const dropPeer = function (peer: Peer | null) {
 	}
 };
 
-export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
+export const startHost = function ({ Peer, onView, onLatency, localPlayer }: HostOptions) {
 	let generation = 0;
 	let closed = false;
 	let attempts = 0;
@@ -67,6 +69,7 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 	const connections = new Map<string, DataConnection>();
 	const outbound = new Map<DataConnection, HostMessage[]>();
 	const handshakes = new Set<Timer>();
+	const latency = createHostLatency(onLatency);
 
 	const clearClaimTimer = function () {
 		clearTimeout(claimTimer);
@@ -96,6 +99,7 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 		handshakes.clear();
 		connections.clear();
 		outbound.clear();
+		latency.close();
 		dropPeer(pendingPeer);
 		if (livePeer !== pendingPeer) dropPeer(livePeer);
 	};
@@ -200,6 +204,7 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 					const previous = connections.get(id);
 					connections.set(id, conn);
 					if (previous && previous !== conn) {
+						latency.leave(previous);
 						try {
 							previous.close();
 						} catch {
@@ -211,6 +216,7 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 			};
 			const dropIfCurrent = function () {
 				outbound.delete(conn);
+				latency.leave(conn);
 				if (closed || token !== generation || !room) return;
 				if (connections.get(id) !== conn) return;
 				connections.delete(id);
@@ -233,13 +239,17 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 			conn.on('data', (raw) => {
 				if (closed || token !== generation || !room) return;
 				adopt();
-				const message = parsePlayerMessage(coerceMessage(raw));
+				const payload = coerceMessage(raw);
+				latency.receive(conn, payload);
+				const message = parsePlayerMessage(payload);
 				if (!message) return;
 				if (message.type === 'join') {
 					if (announced) return;
 					announced = true;
-					if (room.players.some((player) => player.id === id)) apply(refreshPlayer(room, id));
+					const existing = room.players.find((player) => player.id === id);
+					if (existing) apply(refreshPlayer(room, id));
 					else apply(joinPlayer(room, { id, name: message.name }));
+					if (!closed && connections.get(id) === conn) latency.join(conn, existing?.name ?? message.name);
 					return;
 				}
 				if (message.type === 'startRound') {
@@ -359,6 +369,9 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 		},
 		startRound() {
 			if (localPlayer && room) startRound(localPlayer.id, room.round);
+		},
+		setLatencyDebug(enabled: boolean) {
+			if (!closed && status === 'ready') latency.setEnabled(enabled);
 		},
 		close,
 	};

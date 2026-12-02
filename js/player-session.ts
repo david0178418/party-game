@@ -1,5 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs';
 import { coerceMessage, controlsRounds, type PlayerMessage } from './game.ts';
+import { readLatencyCommand, type InputAction, type LatencyReport } from './latency-protocol.ts';
 import {
 	applyHostMessage,
 	createPlayerState,
@@ -9,6 +10,7 @@ import {
 	type PlayerState,
 } from './player-state.ts';
 import { describePeerError, peerOptions } from './signaling.ts';
+import { isRecord } from './validation.ts';
 
 export type PlayerView = Omit<PlayerState, 'round'>;
 
@@ -41,6 +43,39 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 	let conn: DataConnection | null = null;
 	let state = createPlayerState(code, name);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let latencyRun: number | null = null;
+	let input: { action: InputAction; round: number; startedAt: number } | null = null;
+
+	const trackInput = function (action: InputAction, round: number, eventAt: number | undefined) {
+		if (latencyRun === null || (input?.action === action && input.round === round)) return;
+		const now = performance.now();
+		const startedAt = eventAt !== undefined && eventAt >= 0 && eventAt <= now ? eventAt : now;
+		input = { action, round, startedAt };
+	};
+
+	const sendReport = function (channel: DataConnection, report: LatencyReport) {
+		if (!channel.open) return;
+		try {
+			channel.send(report);
+		} catch {
+			// Ignore debug reports if the channel closes.
+		}
+	};
+
+	const reportInput = function (channel: DataConnection, raw: unknown) {
+		if (!input || latencyRun === null || !isRecord(raw)) return;
+		const { action, round, startedAt } = input;
+		const { type } = raw;
+		const isGuessResponse = state.round === round && ((type === 'feedback' && state.feedback !== 'correct') ||
+			(type === 'winner' && state.winner?.playerId === state.playerId));
+		const received = action === 'guess' ? isGuessResponse : type === 'roundStart' && state.round === round + 1;
+		if (received) {
+			input = null;
+			sendReport(channel, { type: 'inputTiming', run: latencyRun, action, ms: performance.now() - startedAt });
+		} else if (state.round !== round || (action === 'guess' && state.phase !== 'playing')) {
+			input = null;
+		}
+	};
 
 	const publish = function () {
 		onView(snapshot(state));
@@ -103,11 +138,25 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 			});
 			channel.on('data', (raw) => {
 				if (closed) return;
-				const next = applyHostMessage(state, coerceMessage(raw));
+				const payload = coerceMessage(raw);
+				const command = readLatencyCommand(payload);
+				if (command) {
+					if (command.type === 'latencyStop') {
+						latencyRun = null;
+						input = null;
+					} else if (state.status === 'in-room') {
+						if (latencyRun !== command.run) input = null;
+						latencyRun = command.run;
+						sendReport(channel, { ...command, type: 'latencyPong' });
+					}
+					return;
+				}
+				const next = applyHostMessage(state, payload);
 				if (next === state) return;
 				state = next;
 				if (state.status === 'in-room') clearTimeout(timer);
 				publish();
+				reportInput(channel, payload);
 			});
 			channel.on('close', () => {
 				if (closed) return;
@@ -137,16 +186,17 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 	});
 
 	return {
-		startRound() {
+		startRound(eventAt?: number) {
 			if (closed || !conn?.open || state.status !== 'in-room' || state.phase === 'playing') return;
 			if (!controlsRounds(state.players, state.playerId)) return;
 			try {
 				conn.send({ type: 'startRound', round: state.round } satisfies PlayerMessage);
+				trackInput('startRound', state.round, eventAt);
 			} catch {
 				// The channel closed between the check and the send.
 			}
 		},
-		guess(value: number) {
+		guess(value: number, eventAt?: number) {
 			if (closed) return false;
 			const result = playerGuess(state, value);
 			if (!result.send || !conn?.open) return false;
@@ -155,6 +205,7 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 			} catch {
 				return false;
 			}
+			trackInput('guess', result.state.round, eventAt);
 			state = result.state;
 			publish();
 			return true;
