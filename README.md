@@ -17,6 +17,12 @@ Play on your own devices with a public board on a shared screen or cast to a TV.
 3. Tap **Start round** on the host phone. Everyone, including the host, guesses a whole number from 1 to 100. The TV shows who guessed, the total guesses, and who won.
 4. Tap **New round** to play again. Keep the host tab open while playing. Leaving the host room ends the game for everyone.
 
+## Benchmark player latency
+
+Open **Latency debug** on the device hosting the room, in either host mode. Each connected remote player gets a row. **Ping RTT** updates about every two seconds and measures a round trip over the game’s WebRTC data channel. **Guess** and **Start round** measure from the player’s form submission or button press until their game UI has been updated. These include game processing but do not measure screen paint or Cast delay.
+
+Use the game normally to collect interaction samples. Each action shows the latest reading, the 95th percentile, and the sample count over up to 30 completed actions. Ping uses the last 30 probes and counts probes without a reply within four seconds separately from its percentile. Closing the panel stops probes and clears the readings. The local host is not a remote client, and the Cast board does not receive debug data.
+
 ## Develop and publish
 
 Use Bun 1.3.14, pinned in `package.json` and CI.

@@ -40,6 +40,16 @@
 <ol id="board-activity"></ol>
 <button id="end-room" class="secondary">End room</button>
 </section>
+<details id="latency-debug" hidden>
+<summary>Latency debug</summary>
+<p>Ping measures a WebRTC round trip. Guess and start round measure input to game UI update on the player’s device, before paint.</p>
+<p>Each metric shows the latest time and p95 for up to 30 recent probes or completed actions. Ping counts 4-second timeouts separately.</p>
+<p id="latency-empty">No remote players connected.</p>
+<table id="latency-table" hidden>
+<thead><tr><th>Player</th><th>Ping RTT</th><th>Guess</th><th>Start round</th></tr></thead>
+<tbody id="latency-clients"></tbody>
+</table>
+</details>
 <p id="notice"></p>
 </main>
 <script type="module" src="./app.ts"></script>

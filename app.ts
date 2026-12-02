@@ -7,6 +7,7 @@ import { applyHostMessage, createPlayerState, playerGuess, type PlayerState } fr
 import { isRoomCode, normalizeCode } from './js/room-code.ts';
 import { publicBoard, renderBoard } from './board.ts';
 import { castOutput } from './cast-output.ts';
+import { latencyPanel, renderLatency } from './latency-panel.ts';
 
 const ui = {
 	name: getElement('name', HTMLInputElement),
@@ -59,6 +60,9 @@ const reset = function (note = '') {
 	ui.lobby.hidden = false;
 	ui.room.hidden = true;
 	ui.sharedRoom.hidden = true;
+	latencyPanel.hidden = true;
+	latencyPanel.open = false;
+	renderLatency([]);
 	put(ui.notice, note);
 };
 
@@ -116,6 +120,7 @@ const open = function (host: boolean) {
 	const output = cast ??= castOutput(text => put(ui.castState, text), stopped => { ui.stop.hidden = stopped; });
 	session = startHost({
 		Peer,
+		onLatency: renderLatency,
 		localPlayer: {id: 'local:host', name, receive(message) {
 			if (role !== 'host' || !localState) return;
 			const oldRound = localState.round;
@@ -128,6 +133,7 @@ const open = function (host: boolean) {
 			if (view.status === 'failed') { reset(view.error ?? ''); return; }
 			if (!view.code) return;
 			ui.cast.disabled = false;
+			latencyPanel.hidden = false;
 			if (view.warning) put(ui.notice, view.warning);
 			output.send(publicBoard(view));
 		},
@@ -145,6 +151,7 @@ const openDisplay = function () {
 	put(ui.boardHost, 'Connecting…');
 	session = startHost({
 		Peer,
+		onLatency: renderLatency,
 		onView(view) {
 			if (role !== 'display') return;
 			if (view.status === 'failed') { reset(view.error ?? ''); return; }
@@ -153,6 +160,7 @@ const openDisplay = function () {
 			renderBoard(boardUi, board);
 			put(ui.boardHost, roundHost ? roundHost + ' controls the rounds.' : 'Join on your device with the room code. The first player controls the rounds.');
 			put(ui.endRoom, 'End room');
+			latencyPanel.hidden = !view.code;
 			put(ui.notice, view.warning ?? '');
 		},
 	});
@@ -163,7 +171,10 @@ ui.hostDisplay.onclick = openDisplay;
 ui.join.onsubmit = function (event) { event.preventDefault(); open(false); };
 ui.cast.onclick = function () { return cast?.connect(); };
 ui.stop.onclick = function () { cast?.stop(); };
-ui.start.onclick = function () { session?.startRound(); };
+latencyPanel.ontoggle = function () {
+	if (session && 'setLatencyDebug' in session) session.setLatencyDebug(latencyPanel.open);
+};
+ui.start.onclick = function (event) { session?.startRound(event.timeStamp); };
 ui.leave.onclick = function () { reset(); };
 ui.endRoom.onclick = function () { reset(); };
 ui.guessForm.onsubmit = function (event) {
@@ -179,6 +190,6 @@ ui.guessForm.onsubmit = function (event) {
 		localState = result.state;
 		renderController(localState);
 	}
-	session.guess(value);
+	session.guess(value, event.timeStamp);
 };
 window.addEventListener('pagehide', function () { if (session) reset(); });
