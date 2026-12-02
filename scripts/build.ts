@@ -7,6 +7,7 @@ const result = await Bun.build({
 	outdir: './dist',
 	target: 'browser',
 	minify: true,
+	define: { TURN_CREDENTIALS_URL: JSON.stringify(process.env['PUBLIC_TURN_CREDENTIALS_URL'] ?? '') },
 });
 
 if (!result.success) throw new AggregateError(result.logs, 'Static site build failed');

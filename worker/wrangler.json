@@ -1,0 +1,14 @@
+{
+	"name": "party-game-turn",
+	"main": "index.ts",
+	"compatibility_date": "2026-11-29",
+	"workers_dev": true,
+	"preview_urls": false,
+	"ratelimits": [
+		{
+			"name": "ISSUANCE_LIMIT",
+			"namespace_id": "28171",
+			"simple": { "limit": 60, "period": 60 }
+		}
+	]
+}

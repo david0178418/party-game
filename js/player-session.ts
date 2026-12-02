@@ -9,7 +9,7 @@ import {
 	playerGuess,
 	type PlayerState,
 } from './player-state.ts';
-import { describePeerError, peerOptions } from './signaling.ts';
+import { describePeerError, loadIceConfig } from './signaling.ts';
 import { isRecord } from './validation.ts';
 
 export type PlayerView = Omit<PlayerState, 'round'>;
@@ -38,6 +38,7 @@ const snapshot = function (state: PlayerState): PlayerView {
 };
 
 export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions) {
+	const credentialRequest = new AbortController();
 	let closed = false;
 	let peer: Peer | null = null;
 	let conn: DataConnection | null = null;
@@ -84,6 +85,7 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 	const close = function () {
 		if (closed) return;
 		closed = true;
+		credentialRequest.abort();
 		clearTimeout(timer);
 		try {
 			conn?.close();
@@ -114,10 +116,11 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 		}, 15000);
 	};
 
-	const openPeer = function () {
+	const openPeer = function (config: RTCConfiguration) {
+		if (closed) return;
 		let activePeer: Peer;
 		try {
-			activePeer = new Peer(peerOptions());
+			activePeer = new Peer({ config });
 		} catch (err) {
 			queueMicrotask(() => fail(describePeerError(err)));
 			return;
@@ -180,10 +183,7 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 		});
 	};
 
-	queueMicrotask(() => {
-		if (closed) return;
-		openPeer();
-	});
+	void loadIceConfig(credentialRequest).then(openPeer);
 
 	return {
 		startRound(eventAt?: number) {
