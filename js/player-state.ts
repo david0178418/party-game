@@ -79,7 +79,7 @@ export const markClosed = function (state: PlayerState): PlayerState {
 		...state,
 		status: 'closed',
 		waiting: false,
-		error: 'The host disconnected. The game is over.',
+		error: 'The room closed. The game is over.',
 	};
 };
 
