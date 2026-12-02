@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the Number</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Guess the Number</h1>
+<section id="lobby">
+<label>Your name <input id="name" maxlength="16" autocomplete="nickname" placeholder="Name"></label>
+<button id="host">Host and play</button>
+<form id="join"><label>Room code <input id="code" maxlength="4" autocapitalize="characters" placeholder="ABCD"></label>
+<button>Join room</button></form>
+</section>
+<section id="room" hidden>
+<h2 id="room-title"></h2><p id="roster"></p>
+<div id="host-actions" hidden>
+<button id="cast">Cast public board</button> <button id="stop" hidden>Stop casting</button>
+<p id="cast-state"></p><button id="start">Start round</button>
+</div>
+<h2 id="feedback"></h2><p id="hint"></p>
+<form id="guess-form" hidden><label>Your guess <input id="guess" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="1–100"></label><button id="submit">Guess</button></form>
+<p><button id="leave" class="secondary">Leave room</button></p>
+</section>
+<p id="notice"></p>
+</main>
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="app.js"></script>
+</body></html>
