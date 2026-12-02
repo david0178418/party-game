@@ -36,7 +36,28 @@ bun run check  # Strict TypeScript, Bun tests, and a production build in dist/
 GitHub Actions checks pull requests and publishes `dist/` on pushes to `master`. To set up publishing in another copy of this repository, select **GitHub Actions** as the source under **Settings → Pages**. The deployed site is static and does not run a Bun server.
 
 - `index.html` and `app.ts` run the host and player controls and the shared-screen board. The device that creates the room owns the round and the secret number.
-- `js/` contains the rules and typed peer sessions. PeerJS uses its public signaling service to introduce players and Google STUN for connection discovery. Game messages travel directly between browsers over WebRTC. Players are intended to share a network.
+- `js/` contains the rules and typed peer sessions. PeerJS introduces players through its public signaling service. Cloudflare's public STUN helps browsers find a direct WebRTC connection, including across networks. With TURN enabled, browsers can also relay game traffic through Cloudflare when a direct connection fails.
 - `board.ts` selects the public fields. `cast-output.ts` uses the Google Cast Web Sender SDK and [DashCast](https://github.com/madmod/dashcast) to open `display.html` on the TV. Updates travel in the display URL fragment. Verify physical casting with the published HTTPS URL and the Android phone and TV.
 
 PeerJS 1.5.4 is bundled under its [MIT license](vendor/PEERJS.LICENSE). The build includes third-party license notices in `dist/THIRD-PARTY-NOTICES.txt`.
+
+## Enable Cloudflare TURN
+
+STUN works without an account or GitHub configuration. To enable the optional relay for the GitHub Pages game, register your account's `workers.dev` subdomain, create a Cloudflare Realtime TURN key, and create a separate API token scoped to that account for deploying Workers. The **Edit Cloudflare Workers** token template covers deployment. [Workers subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) · [Create a TURN key](https://developers.cloudflare.com/realtime/turn/generate-credentials/) · [Create a deployment token](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+
+Under **GitHub → Settings → Secrets and variables → Actions**, add these repository settings. Set the TURN key ID last to enable deployment.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | Account that will host the Worker |
+| Secret | `CLOUDFLARE_API_TOKEN` | Workers deployment token |
+| Secret | `CLOUDFLARE_TURN_KEY_API_TOKEN` | API token issued with the Realtime TURN key |
+| Variable | `CLOUDFLARE_TURN_KEY_ID` | Realtime TURN key ID |
+
+Run **Actions → Check and deploy → Run workflow** on `master`, or wait for the next push to `master`. Changing a GitHub setting alone does not start a deployment. The workflow deploys the `party-game-turn` Worker, verifies it can issue credentials for the GitHub Pages origin, then builds the site with its public URL. Pull requests and unconfigured deployments need no Cloudflare credentials.
+
+Hosting or joining requests fresh relay credentials valid for 24 hours. If the Worker is unavailable, the game still tries a direct connection. Open a new room for sessions lasting beyond the credential lifetime.
+
+The game allows anonymous players. The Worker checks the browser's origin and limits issuance to 60 requests per minute per client IP at each Cloudflare location. A nonbrowser client can supply the same origin, and an issued credential can consume relay bandwidth until it expires. To turn off issuance, revoke the TURN key in Cloudflare, then clear `CLOUDFLARE_TURN_KEY_ID` in GitHub and run the workflow to return Pages to STUN-only mode.
+
+To verify the live relay, join from another network, play a round, and inspect the selected candidate pair in `chrome://webrtc-internals`. A local or remote candidate of type `relay` confirms the round used TURN. A direct pair is expected when the browsers can reach each other.

@@ -1,13 +1,29 @@
-import type { PeerOptions } from 'peerjs';
+import { readTurnServers } from './turn-servers.ts';
 import { isRecord } from './validation.ts';
 
-// PeerJS uses its public signaling service. Same-network players connect directly over WebRTC.
-export const peerOptions = function (): PeerOptions {
-	return {
-		config: {
-			iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-		},
-	};
+// The static build supplies the public Worker endpoint. Local development defaults to STUN.
+declare const TURN_CREDENTIALS_URL: string;
+const credentialsUrl = typeof TURN_CREDENTIALS_URL === 'string' ? TURN_CREDENTIALS_URL : '';
+
+export const loadIceConfig = async function (request: AbortController, endpoint = credentialsUrl): Promise<RTCConfiguration> {
+	const stun = { urls: 'stun:stun.cloudflare.com:3478' };
+	if (!endpoint || request.signal.aborted) return { iceServers: [stun] };
+
+	const timeout = setTimeout(() => request.abort(), 4000);
+	try {
+		const response = await fetch(endpoint, {
+			method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: request.signal,
+		});
+		if (response.ok) {
+			const relays = readTurnServers(await response.json());
+			if (relays.length) return { iceServers: [stun, ...relays] };
+		}
+	} catch {
+		// A credential service outage must still allow direct connections.
+	} finally {
+		clearTimeout(timeout);
+	}
+	return { iceServers: [stun] };
 };
 
 export const describePeerError = function (err: unknown): string {

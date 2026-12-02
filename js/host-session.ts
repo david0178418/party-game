@@ -21,7 +21,7 @@ import {
 } from './game.ts';
 import { createHostLatency, type ClientLatency } from './host-latency.ts';
 import { generateRoomCode } from './room-code.ts';
-import { describePeerError, isSignalingError, peerOptions } from './signaling.ts';
+import { describePeerError, isSignalingError, loadIceConfig } from './signaling.ts';
 
 export type HostView = Readonly<{
 	status: 'connecting' | 'ready' | 'failed';
@@ -54,6 +54,7 @@ const dropPeer = function (peer: Peer | null) {
 };
 
 export const startHost = function ({ Peer, onView, onLatency, localPlayer }: HostOptions) {
+	const credentialRequest = new AbortController();
 	let generation = 0;
 	let closed = false;
 	let attempts = 0;
@@ -93,6 +94,7 @@ export const startHost = function ({ Peer, onView, onLatency, localPlayer }: Hos
 	const close = function () {
 		if (closed) return;
 		closed = true;
+		credentialRequest.abort();
 		generation += 1;
 		clearClaimTimer();
 		for (const timer of handshakes) clearTimeout(timer);
@@ -277,13 +279,13 @@ export const startHost = function ({ Peer, onView, onLatency, localPlayer }: Hos
 		});
 	};
 
-	const claim = function () {
+	const claim = function (config: RTCConfiguration) {
 		if (closed) return;
 		const token = ++generation;
 		const code = generateRoomCode();
 		let peer: Peer;
 		try {
-			peer = new Peer(code, peerOptions());
+			peer = new Peer(code, { config });
 		} catch (err) {
 			queueMicrotask(() => {
 				if (closed || token !== generation) return;
@@ -332,7 +334,7 @@ export const startHost = function ({ Peer, onView, onLatency, localPlayer }: Hos
 					fail('Could not claim a room code. Try again.');
 					return;
 				}
-				claim();
+				claim(config);
 				return;
 			}
 			if (!opened) {
@@ -357,10 +359,7 @@ export const startHost = function ({ Peer, onView, onLatency, localPlayer }: Hos
 		});
 	};
 
-	queueMicrotask(() => {
-		if (closed) return;
-		claim();
-	});
+	void loadIceConfig(credentialRequest).then(claim);
 
 	return {
 		guess(value: number) {
