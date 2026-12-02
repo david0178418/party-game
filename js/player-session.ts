@@ -1,14 +1,25 @@
-import { coerceMessage } from './game.js';
+import type { DataConnection, Peer } from 'peerjs';
+import { coerceMessage, type PlayerMessage } from './game.ts';
 import {
 	applyHostMessage,
 	createPlayerState,
 	markClosed,
 	markConnectFailed,
 	playerGuess,
-} from './player-state.js';
-import { describePeerError, peerOptions } from './signaling.js';
+	type PlayerState,
+} from './player-state.ts';
+import { describePeerError, peerOptions } from './signaling.ts';
 
-const snapshot = function (state) {
+export type PlayerView = Omit<PlayerState, 'round'>;
+
+type PlayerOptions = {
+	Peer: typeof Peer;
+	code: string;
+	name: string;
+	onView: (view: PlayerView) => void;
+};
+
+const snapshot = function (state: PlayerState): PlayerView {
 	return {
 		status: state.status,
 		error: state.error,
@@ -24,12 +35,12 @@ const snapshot = function (state) {
 	};
 };
 
-export const startPlayer = function ({ Peer, code, name, onView }) {
+export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions) {
 	let closed = false;
-	let peer = null;
-	let conn = null;
+	let peer: Peer | null = null;
+	let conn: DataConnection | null = null;
 	let state = createPlayerState(code, name);
-	let timer = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const publish = function () {
 		onView(snapshot(state));
@@ -51,7 +62,7 @@ export const startPlayer = function ({ Peer, code, name, onView }) {
 		}
 	};
 
-	const fail = function (message) {
+	const fail = function (message: string) {
 		if (closed) return;
 		const next = markConnectFailed(state, message);
 		if (next !== state) {
@@ -69,25 +80,28 @@ export const startPlayer = function ({ Peer, code, name, onView }) {
 	};
 
 	const openPeer = function () {
+		let activePeer: Peer;
 		try {
-			peer = new Peer(peerOptions());
+			activePeer = new Peer(peerOptions());
 		} catch (err) {
 			queueMicrotask(() => fail(describePeerError(err)));
 			return;
 		}
+		peer = activePeer;
 		armTimeout();
-		peer.on('open', () => {
+		activePeer.on('open', () => {
 			if (closed) return;
-			conn = peer.connect(code, { reliable: true, serialization: 'json' });
-			conn.on('open', () => {
+			const channel = activePeer.connect(code, { reliable: true, serialization: 'json' });
+			conn = channel;
+			channel.on('open', () => {
 				if (closed) return;
 				try {
-					conn.send({ type: 'join', name });
+					channel.send({ type: 'join', name } satisfies PlayerMessage);
 				} catch {
 					fail("Couldn't join the room.");
 				}
 			});
-			conn.on('data', (raw) => {
+			channel.on('data', (raw) => {
 				if (closed) return;
 				const next = applyHostMessage(state, coerceMessage(raw));
 				if (next === state) return;
@@ -95,7 +109,7 @@ export const startPlayer = function ({ Peer, code, name, onView }) {
 				if (state.status === 'in-room') clearTimeout(timer);
 				publish();
 			});
-			conn.on('close', () => {
+			channel.on('close', () => {
 				if (closed) return;
 				clearTimeout(timer);
 				if (state.status === 'in-room') {
@@ -106,12 +120,12 @@ export const startPlayer = function ({ Peer, code, name, onView }) {
 				}
 				fail("Couldn't connect. Check the code and try again.");
 			});
-			conn.on('error', () => {
+			channel.on('error', () => {
 				if (closed || state.status === 'in-room') return;
 				fail("Couldn't open a peer connection to the host.");
 			});
 		});
-		peer.on('error', (err) => {
+		activePeer.on('error', (err) => {
 			if (closed || state.status === 'in-room') return;
 			fail(describePeerError(err));
 		});
@@ -123,12 +137,12 @@ export const startPlayer = function ({ Peer, code, name, onView }) {
 	});
 
 	return {
-		guess(value) {
+		guess(value: number) {
 			if (closed) return false;
 			const result = playerGuess(state, value);
 			if (!result.send || !conn?.open) return false;
 			try {
-				conn.send({ type: 'guess', value, round: result.state.round });
+				conn.send({ type: 'guess', value, round: result.state.round } satisfies PlayerMessage);
 			} catch {
 				return false;
 			}
