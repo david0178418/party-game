@@ -13,10 +13,18 @@ One Android phone hosts the room, plays as a contestant, and casts a public boar
 
 ## Develop and publish
 
-GitHub Pages serves the HTML, CSS, and JavaScript directly from the root of `master`. Push changes to that branch to publish. There is no dependency installation or build step.
+Use Bun 1.3.14, pinned in `package.json` and CI.
 
-- `index.html` and `app.js` run the host and player controls. The host phone owns the round and the secret number.
-- `js/` contains the game rules and peer sessions. The bundled PeerJS client uses its public signaling service to introduce players and Google STUN for connection discovery. Game messages travel directly between the browsers over WebRTC. Players are intended to share a network.
-- `board.js` selects the public fields. `cast-output.js` uses the Google Cast Web Sender SDK and the published DashCast receiver to open `display.html` on the TV. Each board update travels in the display URL fragment.
+```sh
+bun install --frozen-lockfile
+bun run dev    # http://localhost:3000/ and /display.html
+bun run check  # Strict TypeScript, Bun tests, and a production build in dist/
+```
 
-PeerJS 1.5.4 is bundled under its [MIT license](vendor/PEERJS.LICENSE). The receiver is [madmod/dashcast](https://github.com/madmod/dashcast).
+GitHub Actions checks pull requests and publishes `dist/` on pushes to `master`. To set up publishing in another copy of this repository, select **GitHub Actions** as the source under **Settings → Pages**. The deployed site is static and does not run a Bun server.
+
+- `index.html` and `app.ts` run the host and player controls. The host phone owns the round and the secret number.
+- `js/` contains the rules and typed peer sessions. PeerJS uses its public signaling service to introduce players and Google STUN for connection discovery. Game messages travel directly between browsers over WebRTC. Players are intended to share a network.
+- `board.ts` selects the public fields. `cast-output.ts` uses the Google Cast Web Sender SDK and [DashCast](https://github.com/madmod/dashcast) to open `display.html` on the TV. Updates travel in the display URL fragment. Verify physical casting with the published HTTPS URL and the Android phone and TV.
+
+PeerJS 1.5.4 is bundled under its [MIT license](vendor/PEERJS.LICENSE). The build includes third-party license notices in `dist/THIRD-PARTY-NOTICES.txt`.

@@ -1,3 +1,4 @@
+import type { DataConnection, Peer } from 'peerjs';
 import {
 	beginRound,
 	coerceMessage,
@@ -10,11 +11,38 @@ import {
 	refreshPlayer,
 	removePlayer,
 	submitGuess,
-} from './game.js';
-import { generateRoomCode } from './room-code.js';
-import { describePeerError, isSignalingError, peerOptions } from './signaling.js';
+	type HostMessage,
+	type Phase,
+	type PublicPlayer,
+	type Room,
+	type RoomEvent,
+	type RoomUpdate,
+	type Winner,
+} from './game.ts';
+import { generateRoomCode } from './room-code.ts';
+import { describePeerError, isSignalingError, peerOptions } from './signaling.ts';
 
-const dropPeer = function (peer) {
+export type HostView = Readonly<{
+	status: 'connecting' | 'ready' | 'failed';
+	error: string | null;
+	warning: string | null;
+	code: string | null;
+	phase: Phase;
+	players: readonly PublicPlayer[];
+	winner: Winner | null;
+	activity: readonly string[];
+	guessCount: number;
+}>;
+
+type HostOptions = {
+	Peer: typeof Peer;
+	onView: (view: HostView) => void;
+	localPlayer?: PublicPlayer & { receive: (message: HostMessage) => void };
+};
+
+type Timer = ReturnType<typeof setTimeout>;
+
+const dropPeer = function (peer: Peer | null) {
 	if (!peer || peer.destroyed) return;
 	try {
 		peer.destroy();
@@ -23,26 +51,26 @@ const dropPeer = function (peer) {
 	}
 };
 
-export const startHost = function ({ Peer, onView, localPlayer }) {
+export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 	let generation = 0;
 	let closed = false;
 	let attempts = 0;
-	let pendingPeer = null;
-	let livePeer = null;
-	let room = null;
-	let activity = [];
+	let pendingPeer: Peer | null = null;
+	let livePeer: Peer | null = null;
+	let room: Room | null = null;
+	let activity: readonly string[] = [];
 	let guessCount = 0;
-	let status = 'connecting';
-	let error = null;
-	let warning = null;
-	let claimTimer = 0;
-	const connections = new Map();
-	const outbound = new Map();
-	const handshakes = new Set();
+	let status: HostView['status'] = 'connecting';
+	let error: string | null = null;
+	let warning: string | null = null;
+	let claimTimer: Timer | undefined;
+	const connections = new Map<string, DataConnection>();
+	const outbound = new Map<DataConnection, HostMessage[]>();
+	const handshakes = new Set<Timer>();
 
 	const clearClaimTimer = function () {
 		clearTimeout(claimTimer);
-		claimTimer = 0;
+		claimTimer = undefined;
 	};
 
 	const publish = function () {
@@ -72,7 +100,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		if (livePeer !== pendingPeer) dropPeer(livePeer);
 	};
 
-	const fail = function (message) {
+	const fail = function (message: string) {
 		if (closed) return;
 		status = 'failed';
 		error = message;
@@ -80,7 +108,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		close();
 	};
 
-	const flush = function (conn) {
+	const flush = function (conn: DataConnection) {
 		const queued = outbound.get(conn);
 		if (!queued || !conn.open) return;
 		outbound.delete(conn);
@@ -93,7 +121,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		}
 	};
 
-	const sendTo = function (id, message) {
+	const sendTo = function (id: string, message: HostMessage) {
 		if (localPlayer && id === localPlayer.id) {
 			localPlayer.receive(message);
 			return;
@@ -113,7 +141,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		}
 	};
 
-	const deliver = function (event) {
+	const deliver = function (event: RoomEvent) {
 		if (!room) return;
 		if (event.to === EVERYONE) {
 			for (const player of room.players) sendTo(player.id, event.message);
@@ -122,7 +150,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		sendTo(event.to, event.message);
 	};
 
-	const apply = function (result) {
+	const apply = function (result: RoomUpdate) {
 		if (closed || !room) return;
 		const previous = room;
 		room = result.state;
@@ -137,7 +165,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		if (changed) publish();
 	};
 
-	const bindConnections = function (peer, token) {
+	const bindConnections = function (peer: Peer, token: number) {
 		peer.on('connection', (conn) => {
 			if (closed || token !== generation || !room) {
 				try {
@@ -234,7 +262,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		if (closed) return;
 		const token = ++generation;
 		const code = generateRoomCode();
-		let peer;
+		let peer: Peer;
 		try {
 			peer = new Peer(code, peerOptions());
 		} catch (err) {
@@ -277,7 +305,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 		});
 		peer.on('error', (err) => {
 			if (closed || token !== generation || retired) return;
-			const type = err && typeof err.type === 'string' ? err.type : '';
+			const { type } = err;
 			if (!opened && type === 'unavailable-id') {
 				retire();
 				attempts += 1;
@@ -316,7 +344,7 @@ export const startHost = function ({ Peer, onView, localPlayer }) {
 	});
 
 	return {
-		guess(value) {
+		guess(value: number) {
 			if (closed || !localPlayer || !room || room.phase !== 'playing') return;
 			apply(submitGuess(room, localPlayer.id, value, room.round));
 		},

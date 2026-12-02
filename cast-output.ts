@@ -1,10 +1,17 @@
+import type { PublicBoard } from './board.ts';
+import { isRecord } from './js/validation.ts';
+
 const RECEIVER_APP = '84912283';
 const DASHBOARD_NAMESPACE = 'urn:x-cast:com.madmod.dashcast';
 
-export const castOutput = function (status, stopped) {
-	let context = null;
-	let session = null;
-	let latest = null;
+const errorMessage = function (error: unknown): string {
+	return String((isRecord(error) ? error['message'] : undefined) ?? error);
+};
+
+export const castOutput = function (status: (text: string) => void, stopped: (value: boolean) => void) {
+	let context: cast.framework.CastContext | null = null;
+	let session: cast.framework.CastSession | null = null;
+	let latest: { key: string; board: PublicBoard } | null = null;
 	let sent = '';
 	let sending = false;
 
@@ -13,7 +20,7 @@ export const castOutput = function (status, stopped) {
 		sending = true;
 		try {
 			while (session && latest && latest.key !== sent) {
-				const active = session;
+				const active: cast.framework.CastSession = session;
 				const { key, board } = latest;
 				const url = new URL('display.html', location.href);
 				url.hash = encodeURIComponent(JSON.stringify(board));
@@ -25,13 +32,14 @@ export const castOutput = function (status, stopped) {
 				status('Public board sent to ' + active.getCastDevice().friendlyName + '.');
 			}
 		} catch (error) {
-			status('Cast update failed: ' + (error?.message ?? error) + '. Tap Cast public board to retry.');
+			status('Cast update failed: ' + errorMessage(error) + '. Tap Cast public board to retry.');
 		} finally {
 			sending = false;
 		}
 	};
 
 	const updateSession = function () {
+		if (!context) return;
 		const next = context.getCurrentSession();
 		if (next === session) return;
 		session = next;
@@ -45,16 +53,17 @@ export const castOutput = function (status, stopped) {
 		status('Open the game over HTTPS to cast from this phone.');
 	} else {
 		window.__onGCastApiAvailable = function (available) {
-			if (!available || !window.cast?.framework) {
+			const framework = window.cast?.framework;
+			if (!available || !framework) {
 				status('Google Cast is unavailable in this browser.');
 				return;
 			}
-			context = cast.framework.CastContext.getInstance();
+			context = framework.CastContext.getInstance();
 			context.setOptions({
 				receiverApplicationId: RECEIVER_APP,
 				autoJoinPolicy: chrome.cast.AutoJoinPolicy.PAGE_SCOPED,
 			});
-			context.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, updateSession);
+			context.addEventListener(framework.CastContextEventType.SESSION_STATE_CHANGED, updateSession);
 			status('Choose a display on the same Wi-Fi.');
 		};
 		const sdk = document.createElement('script');
@@ -73,16 +82,16 @@ export const castOutput = function (status, stopped) {
 				updateSession();
 				if (session) { sent = ''; await sync(); }
 			} catch (error) {
-				status('Cast session did not start: ' + (error?.message ?? error));
+				status('Cast session did not start: ' + errorMessage(error));
 			}
 		},
-		send(board) {
+		send(board: PublicBoard) {
 			latest = { key: JSON.stringify(board), board };
 			void sync();
 		},
 		stop(forgetBoard = false) {
 			if (forgetBoard) latest = null;
-			if (session) context.endCurrentSession(true);
+			if (session) context?.endCurrentSession(true);
 		},
 	};
 };

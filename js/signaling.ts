@@ -1,5 +1,8 @@
+import type { PeerOptions } from 'peerjs';
+import { isRecord } from './validation.ts';
+
 // PeerJS uses its public signaling service. Same-network players connect directly over WebRTC.
-export const peerOptions = function () {
+export const peerOptions = function (): PeerOptions {
 	return {
 		config: {
 			iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -7,8 +10,8 @@ export const peerOptions = function () {
 	};
 };
 
-export const describePeerError = function (err) {
-	const type = err && typeof err.type === 'string' ? err.type : '';
+export const describePeerError = function (err: unknown): string {
+	const type = isRecord(err) ? err['type'] : undefined;
 	if (type === 'peer-unavailable') return "That room isn't open. Check the code and try again.";
 	if (type === 'unavailable-id') return 'Could not claim a room code. Try again.';
 	if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
@@ -20,6 +23,6 @@ export const describePeerError = function (err) {
 	return "Couldn't open the connection.";
 };
 
-export const isSignalingError = function (type) {
+export const isSignalingError = function (type: unknown): boolean {
 	return type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed';
 };

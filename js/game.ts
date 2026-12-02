@@ -1,16 +1,63 @@
+import { isRecord } from './validation.ts';
+
 export const MIN_NUMBER = 1;
 export const MAX_NUMBER = 100;
 
 // A Symbol so a player whose peer id is the string "all" is not treated as every peer.
 export const EVERYONE = Symbol('everyone');
 
-export const sanitizeName = function (input) {
+export type Phase = 'lobby' | 'playing' | 'ended';
+export type Feedback = 'higher' | 'lower' | 'correct';
+export type PublicPlayer = Readonly<{ id: string; name: string }>;
+export type Winner = Readonly<{ playerId: string; name: string }>;
+
+export type PlayerMessage =
+	| { type: 'join'; name: string }
+	| { type: 'guess'; value: number; round: number };
+
+type GameStateMessage = {
+	type: 'gameState';
+	round: number;
+	phase: Phase;
+	players: readonly PublicPlayer[];
+	winner: Winner | null;
+};
+
+export type HostMessage =
+	| { type: 'joined'; playerId: string }
+	| { type: 'roomCode'; code: string }
+	| { type: 'players'; list: readonly PublicPlayer[] }
+	| { type: 'roundStart'; round: number }
+	| { type: 'feedback'; result: Feedback; round: number }
+	| { type: 'guessSubmitted'; playerId: string }
+	| ({ type: 'winner'; round: number } & Winner)
+	| GameStateMessage;
+
+export type Room = Readonly<{
+	code: string;
+	secret: number;
+	round: number;
+	phase: Phase;
+	players: readonly PublicPlayer[];
+	winner: Winner | null;
+}>;
+
+export type RoomEvent = Readonly<{ to: string | typeof EVERYONE; message: HostMessage }>;
+
+export type RoomUpdate = Readonly<{
+	state: Room;
+	events: readonly RoomEvent[];
+	// Only beginning a round can fail with an explicit error.
+	error?: 'need-players' | 'bad-secret';
+}>;
+
+export const sanitizeName = function (input: unknown): string {
 	if (typeof input !== 'string') return '';
 	const cleaned = input.replace(/[\u0000-\u001F\u007F]/g, '').trim().replace(/\s+/g, ' ');
 	return Array.from(cleaned).slice(0, 16).join('');
 };
 
-export const parseGuessInput = function (raw) {
+export const parseGuessInput = function (raw: unknown): number | null {
 	if (typeof raw !== 'string') return null;
 	const text = raw.trim();
 	if (!/^\d{1,3}$/.test(text)) return null;
@@ -19,7 +66,7 @@ export const parseGuessInput = function (raw) {
 	return value;
 };
 
-export const createRoom = function (code, secret) {
+export const createRoom = function (code: string, secret: number): Room {
 	return {
 		code,
 		secret,
@@ -35,11 +82,11 @@ export const drawSecret = function (random = Math.random) {
 	return MIN_NUMBER + Math.floor(unit * (MAX_NUMBER - MIN_NUMBER + 1));
 };
 
-const publicPlayers = function (players) {
+const publicPlayers = function (players: readonly PublicPlayer[]) {
 	return players.map((player) => ({ id: player.id, name: player.name }));
 };
 
-const gameStateMessage = function (state) {
+const gameStateMessage = function (state: Room): GameStateMessage {
 	return {
 		type: 'gameState',
 		round: state.round,
@@ -49,7 +96,7 @@ const gameStateMessage = function (state) {
 	};
 };
 
-const snapshotEvents = function (state, playerId) {
+const snapshotEvents = function (state: Room, playerId: string): RoomEvent[] {
 	return [
 		{ to: playerId, message: { type: 'joined', playerId } },
 		{ to: playerId, message: { type: 'roomCode', code: state.code } },
@@ -58,7 +105,7 @@ const snapshotEvents = function (state, playerId) {
 	];
 };
 
-export const coerceMessage = function (raw) {
+export const coerceMessage = function (raw: unknown): unknown {
 	if (typeof raw === 'string') {
 		try {
 			return JSON.parse(raw);
@@ -69,23 +116,24 @@ export const coerceMessage = function (raw) {
 	return raw;
 };
 
-export const parsePlayerMessage = function (raw) {
+export const parsePlayerMessage = function (raw: unknown): PlayerMessage | null {
 	const message = coerceMessage(raw);
-	if (!message || typeof message !== 'object') return null;
-	if (message.type === 'join') {
-		const name = sanitizeName(message.name);
+	if (!isRecord(message)) return null;
+	if (message['type'] === 'join') {
+		const name = sanitizeName(message['name']);
 		if (!name) return null;
 		return { type: 'join', name };
 	}
-	if (message.type === 'guess') {
-		if (typeof message.value !== 'number' || !Number.isInteger(message.value)) return null;
-		if (typeof message.round !== 'number' || !Number.isInteger(message.round)) return null;
-		return { type: 'guess', value: message.value, round: message.round };
+	if (message['type'] === 'guess') {
+		const { value, round } = message;
+		if (typeof value !== 'number' || !Number.isInteger(value)) return null;
+		if (typeof round !== 'number' || !Number.isInteger(round)) return null;
+		return { type: 'guess', value, round };
 	}
 	return null;
 };
 
-export const joinPlayer = function (state, player) {
+export const joinPlayer = function (state: Room, player: PublicPlayer): RoomUpdate {
 	if (state.players.some((existing) => existing.id === player.id)) {
 		return { state, events: [] };
 	}
@@ -102,26 +150,26 @@ export const joinPlayer = function (state, player) {
 	};
 };
 
-export const refreshPlayer = function (state, playerId) {
+export const refreshPlayer = function (state: Room, playerId: string): RoomUpdate {
 	if (!state.players.some((player) => player.id === playerId)) {
 		return { state, events: [] };
 	}
 	return { state, events: snapshotEvents(state, playerId) };
 };
 
-export const beginRound = function (state, secret) {
+export const beginRound = function (state: Room, secret: number): RoomUpdate {
 	if (state.players.length === 0) return { state, events: [], error: 'need-players' };
 	if (!Number.isInteger(secret) || secret < MIN_NUMBER || secret > MAX_NUMBER) {
 		return { state, events: [], error: 'bad-secret' };
 	}
-	const next = {
+	const next: Room = {
 		...state,
 		secret,
 		round: state.round + 1,
 		phase: 'playing',
 		winner: null,
 	};
-	const events = [{ to: EVERYONE, message: { type: 'roundStart', round: next.round } }];
+	const events: RoomEvent[] = [{ to: EVERYONE, message: { type: 'roundStart', round: next.round } }];
 	for (const player of next.players) {
 		events.push({ to: player.id, message: gameStateMessage(next) });
 	}
@@ -129,7 +177,7 @@ export const beginRound = function (state, secret) {
 };
 
 // "higher" means the secret is higher than the guess.
-export const submitGuess = function (state, playerId, value, round) {
+export const submitGuess = function (state: Room, playerId: string, value: number, round: number): RoomUpdate {
 	if (state.phase !== 'playing') return { state, events: [] };
 	if (round !== state.round) return { state, events: [] };
 	const player = state.players.find((candidate) => candidate.id === playerId);
@@ -138,12 +186,12 @@ export const submitGuess = function (state, playerId, value, round) {
 		return { state, events: [] };
 	}
 	const result = value === state.secret ? 'correct' : value < state.secret ? 'higher' : 'lower';
-	const events = [
+	const events: RoomEvent[] = [
 		{ to: playerId, message: { type: 'feedback', result, round: state.round } },
 		{ to: EVERYONE, message: { type: 'guessSubmitted', playerId } },
 	];
 	if (result !== 'correct') return { state, events };
-	const next = {
+	const next: Room = {
 		...state,
 		phase: 'ended',
 		winner: { playerId, name: player.name },
@@ -155,7 +203,7 @@ export const submitGuess = function (state, playerId, value, round) {
 	return { state: next, events };
 };
 
-export const removePlayer = function (state, playerId) {
+export const removePlayer = function (state: Room, playerId: string): RoomUpdate {
 	if (!state.players.some((player) => player.id === playerId)) {
 		return { state, events: [] };
 	}
@@ -169,13 +217,14 @@ export const removePlayer = function (state, playerId) {
 	};
 };
 
-export const nextActivity = function (activity, events, players) {
+export const nextActivity = function (activity: readonly string[], events: readonly RoomEvent[], players: readonly PublicPlayer[]): readonly string[] {
 	let cleared = false;
 	const added = [];
 	for (const event of events) {
 		if (event.message.type === 'roundStart') cleared = true;
 		if (event.message.type !== 'guessSubmitted') continue;
-		const name = players.find((player) => player.id === event.message.playerId)?.name ?? 'Someone';
+		const { playerId } = event.message;
+		const name = players.find((player) => player.id === playerId)?.name ?? 'Someone';
 		added.push(`${name} guessed`);
 	}
 	if (!cleared && added.length === 0) return activity;
