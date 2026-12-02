@@ -1,5 +1,5 @@
 import type { DataConnection, Peer } from 'peerjs';
-import { coerceMessage, type PlayerMessage } from './game.ts';
+import { coerceMessage, controlsRounds, type PlayerMessage } from './game.ts';
 import {
 	applyHostMessage,
 	createPlayerState,
@@ -137,6 +137,15 @@ export const startPlayer = function ({ Peer, code, name, onView }: PlayerOptions
 	});
 
 	return {
+		startRound() {
+			if (closed || !conn?.open || state.status !== 'in-room' || state.phase === 'playing') return;
+			if (!controlsRounds(state.players, state.playerId)) return;
+			try {
+				conn.send({ type: 'startRound', round: state.round } satisfies PlayerMessage);
+			} catch {
+				// The channel closed between the check and the send.
+			}
+		},
 		guess(value: number) {
 			if (closed) return false;
 			const result = playerGuess(state, value);

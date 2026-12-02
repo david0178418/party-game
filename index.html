@@ -15,16 +15,30 @@
 <button id="host">Host and play</button>
 <form id="join"><label>Room code <input id="code" maxlength="4" autocapitalize="characters" placeholder="ABCD"></label>
 <button>Join room</button></form>
+<div id="shared-option">
+<button id="host-display" class="secondary">Host on a shared screen</button>
+<p>Use this screen as the public board. The first player to join controls the rounds.</p>
+</div>
 </section>
 <section id="room" hidden>
 <h2 id="room-title"></h2><p id="roster"></p>
 <div id="host-actions" hidden>
 <button id="cast">Cast public board</button> <button id="stop" hidden>Stop casting</button>
-<p id="cast-state"></p><button id="start">Start round</button>
+<p id="cast-state"></p>
 </div>
 <h2 id="feedback"></h2><p id="hint"></p>
+<button id="start" hidden>Start round</button>
 <form id="guess-form" hidden><label>Your guess <input id="guess" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="1–100"></label><button id="submit">Guess</button></form>
 <p><button id="leave" class="secondary">Leave room</button></p>
+</section>
+<section id="shared-room" hidden>
+<h2 id="board-code"></h2>
+<h3 id="board-status"></h3>
+<p id="board-host"></p>
+<p id="board-roster"></p>
+<p id="board-count"></p>
+<ol id="board-activity"></ol>
+<button id="end-room" class="secondary">End room</button>
 </section>
 <p id="notice"></p>
 </main>

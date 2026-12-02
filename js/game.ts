@@ -13,6 +13,7 @@ export type Winner = Readonly<{ playerId: string; name: string }>;
 
 export type PlayerMessage =
 	| { type: 'join'; name: string }
+	| { type: 'startRound'; round: number }
 	| { type: 'guess'; value: number; round: number };
 
 type GameStateMessage = {
@@ -77,6 +78,11 @@ export const createRoom = function (code: string, secret: number): Room {
 	};
 };
 
+// The roster is in join order. A local host is always its first member.
+export const controlsRounds = function (players: readonly PublicPlayer[], playerId: string | null): boolean {
+	return players[0]?.id === playerId;
+};
+
 export const drawSecret = function (random = Math.random) {
 	const unit = Math.min(0.999999, Math.max(0, random()));
 	return MIN_NUMBER + Math.floor(unit * (MAX_NUMBER - MIN_NUMBER + 1));
@@ -123,6 +129,11 @@ export const parsePlayerMessage = function (raw: unknown): PlayerMessage | null 
 		const name = sanitizeName(message['name']);
 		if (!name) return null;
 		return { type: 'join', name };
+	}
+	if (message['type'] === 'startRound') {
+		const { round } = message;
+		if (typeof round !== 'number' || !Number.isSafeInteger(round) || round < 0) return null;
+		return { type: 'startRound', round };
 	}
 	if (message['type'] === 'guess') {
 		const { value, round } = message;
@@ -174,6 +185,13 @@ export const beginRound = function (state: Room, secret: number): RoomUpdate {
 		events.push({ to: player.id, message: gameStateMessage(next) });
 	}
 	return { state: next, events };
+};
+
+export const startControlledRound = function (state: Room, playerId: string, round: number, secret: number): RoomUpdate {
+	if (state.phase === 'playing' || round !== state.round || !controlsRounds(state.players, playerId)) {
+		return { state, events: [] };
+	}
+	return beginRound(state, secret);
 };
 
 // "higher" means the secret is higher than the guess.

@@ -1,6 +1,5 @@
 import type { DataConnection, Peer } from 'peerjs';
 import {
-	beginRound,
 	coerceMessage,
 	createRoom,
 	drawSecret,
@@ -10,6 +9,7 @@ import {
 	parsePlayerMessage,
 	refreshPlayer,
 	removePlayer,
+	startControlledRound,
 	submitGuess,
 	type HostMessage,
 	type Phase,
@@ -165,6 +165,11 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 		if (changed) publish();
 	};
 
+	const startRound = function (playerId: string, round: number) {
+		if (closed || !room || status !== 'ready') return;
+		apply(startControlledRound(room, playerId, round, drawSecret()));
+	};
+
 	const bindConnections = function (peer: Peer, token: number) {
 		peer.on('connection', (conn) => {
 			if (closed || token !== generation || !room) {
@@ -235,6 +240,10 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 					announced = true;
 					if (room.players.some((player) => player.id === id)) apply(refreshPlayer(room, id));
 					else apply(joinPlayer(room, { id, name: message.name }));
+					return;
+				}
+				if (message.type === 'startRound') {
+					if (!localPlayer && announced && connections.get(id) === conn) startRound(id, message.round);
 					return;
 				}
 				apply(submitGuess(room, id, message.value, message.round));
@@ -349,10 +358,7 @@ export const startHost = function ({ Peer, onView, localPlayer }: HostOptions) {
 			apply(submitGuess(room, localPlayer.id, value, room.round));
 		},
 		startRound() {
-			if (closed || !room || status !== 'ready') return;
-			const result = beginRound(room, drawSecret());
-			if (result.error) return;
-			apply(result);
+			if (localPlayer && room) startRound(localPlayer.id, room.round);
 		},
 		close,
 	};
